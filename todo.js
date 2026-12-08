@@ -112,11 +112,10 @@ function parseTodoId(rawArg) {
 }
 
 /**
- * Handle `add "<tên việc>"`.
+ * Validate and normalize a todo title from CLI arguments.
  */
-function handleAdd(args) {
-  const rawTitle = args.join(' ');
-  const title = rawTitle.trim();
+function parseTodoTitle(args) {
+  const title = args.join(' ').trim();
 
   if (title.length === 0) {
     throw new Error('Tên việc không được rỗng.');
@@ -124,6 +123,26 @@ function handleAdd(args) {
   if (/[\r\n]/.test(title)) {
     throw new Error('Tên việc không được chứa ký tự xuống dòng.');
   }
+
+  return title;
+}
+
+/**
+ * Find a todo item by its ID or throw if it does not exist.
+ */
+function findTodoOrThrow(store, id) {
+  const todo = store.todos.find((item) => item.id === id);
+  if (!todo) {
+    throw new Error(`Không tìm thấy việc #${id}.`);
+  }
+  return todo;
+}
+
+/**
+ * Handle `add "<tên việc>"`.
+ */
+function handleAdd(args) {
+  const title = parseTodoTitle(args);
 
   const store = loadStore();
   const todo = {
@@ -172,11 +191,7 @@ function handleDone(args) {
 
   const id = parseTodoId(args[0]);
   const store = loadStore();
-  const todo = store.todos.find((item) => item.id === id);
-
-  if (!todo) {
-    throw new Error(`Không tìm thấy việc #${id}.`);
-  }
+  const todo = findTodoOrThrow(store, id);
 
   if (!todo.done) {
     todo.done = true;
@@ -186,22 +201,49 @@ function handleDone(args) {
   process.stdout.write(`Đã xong #${todo.id}: ${todo.title}\n`);
 }
 
+/**
+ * Handle `rename <số> "<tên mới>"`.
+ */
+function handleRename(args) {
+  if (args.length === 0) {
+    throw new Error('Thiếu số của việc cần đổi tên.');
+  }
+
+  const id = parseTodoId(args[0]);
+  if (args.length < 2) {
+    throw new Error('Thiếu tên mới cho việc.');
+  }
+
+  const title = parseTodoTitle(args.slice(1));
+  const store = loadStore();
+  const todo = findTodoOrThrow(store, id);
+
+  if (todo.title !== title) {
+    todo.title = title;
+    saveStore(store);
+  }
+
+  process.stdout.write(`Đã đổi tên #${todo.id}: ${todo.title}\n`);
+}
+
 const COMMANDS = {
   add: handleAdd,
   list: handleList,
   done: handleDone,
+  rename: handleRename,
 };
 
 function main() {
   const args = process.argv.slice(2);
+  const supportedCommands = Object.keys(COMMANDS);
   if (args.length === 0) {
-    throw new Error('Thiếu lệnh. Cách dùng: node todo.js <add|list|done> [tham số]');
+    throw new Error(`Thiếu lệnh. Cách dùng: node todo.js <${supportedCommands.join('|')}> [tham số]`);
   }
 
   const [command, ...rest] = args;
   const handler = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : null;
   if (!handler) {
-    throw new Error(`Lệnh không hợp lệ: "${command}". Chỉ hỗ trợ: add, list, done.`);
+    throw new Error(`Lệnh không hợp lệ: "${command}". Chỉ hỗ trợ: ${supportedCommands.join(', ')}.`);
   }
 
   handler(rest);
