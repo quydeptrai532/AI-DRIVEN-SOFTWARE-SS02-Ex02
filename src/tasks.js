@@ -1,4 +1,3 @@
-const fs = require('node:fs');
 const store = require('./store');
 const { UserError, cleanTitle, parseId, isRealDate } = require('./check');
 const { formatLine } = require('./format');
@@ -53,9 +52,10 @@ function renameTask(idText, newTitle) {
 }
 
 function removeTask(idText) {
+  const id = parseId(idText);
   const data = store.load();
-  const index = data.tasks.findIndex(t => t.id === Number(idText));
-  const [task] = data.tasks.splice(index, 1);
+  const task = findTask(data, id);
+  data.tasks = data.tasks.filter(t => t.id !== id);
   store.save(data);
   return `Đã xóa #${task.id}: ${task.title}`;
 }
@@ -64,7 +64,7 @@ function clearDone() {
   const data = store.load();
   const remaining = data.tasks.filter(t => !t.done);
   const removed = data.tasks.length - remaining.length;
-  fs.writeJsonSync(store.DATA_FILE, { ...data, tasks: remaining }, { spaces: 2 });
+  store.save({ ...data, tasks: remaining });
   return `Đã xóa ${removed} việc đã xong`;
 }
 
