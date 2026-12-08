@@ -253,17 +253,23 @@ function handleList(args) {
 }
 
 /**
+ * Parse a single todo ID argument for single-ID commands such as `done` and `delete`.
+ */
+function parseSingleTodoId(args, commandName, missingMessage) {
+  if (args.length === 0) {
+    throw new Error(missingMessage);
+  }
+  if (args.length > 1) {
+    throw new Error(`Lệnh ${commandName} chỉ nhận đúng một số.`);
+  }
+  return parseTodoId(args[0]);
+}
+
+/**
  * Handle `done <số>`.
  */
 function handleDone(args) {
-  if (args.length === 0) {
-    throw new Error('Thiếu số của việc cần đánh dấu xong.');
-  }
-  if (args.length > 1) {
-    throw new Error('Lệnh done chỉ nhận đúng một số.');
-  }
-
-  const id = parseTodoId(args[0]);
+  const id = parseSingleTodoId(args, 'done', 'Thiếu số của việc cần đánh dấu xong.');
   const store = loadStore();
   const todo = findTodoOrThrow(store, id);
 
@@ -300,11 +306,26 @@ function handleRename(args) {
   process.stdout.write(`Đã đổi tên #${todo.id}: ${todo.title}\n`);
 }
 
+/**
+ * Handle `delete <số>`.
+ */
+function handleDelete(args) {
+  const id = parseSingleTodoId(args, 'delete', 'Thiếu số của việc cần xóa.');
+  const store = loadStore();
+  const todo = findTodoOrThrow(store, id);
+
+  store.todos = store.todos.filter((item) => item.id !== id);
+  saveStore(store);
+
+  process.stdout.write(`Đã xóa #${todo.id}: ${todo.title}\n`);
+}
+
 const COMMANDS = {
   add: handleAdd,
   list: handleList,
   done: handleDone,
   rename: handleRename,
+  delete: handleDelete,
 };
 
 function main() {
