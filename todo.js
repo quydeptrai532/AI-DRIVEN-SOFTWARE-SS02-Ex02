@@ -6,6 +6,28 @@ const path = require('node:path');
 const DATA_FILE = path.join(__dirname, 'todos.json');
 
 /**
+ * Check whether a value is a valid calendar date in `YYYY-MM-DD` format.
+ */
+function isValidIsoDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const [yearStr, monthStr, dayStr] = value.split('-');
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
+
+  if (year < 1 || month < 1 || month > 12 || day < 1) {
+    return false;
+  }
+
+  const isLeapYear = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, isLeapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= daysInMonth[month - 1];
+}
+
+/**
  * Validate and normalize parsed JSON data into the store structure.
  * Supports both `{ nextId, todos }` and a legacy plain array of todo items.
  */
@@ -40,6 +62,7 @@ function normalizeStore(raw) {
       typeof item.title !== 'string' ||
       item.title.trim().length === 0 ||
       typeof item.done !== 'boolean' ||
+      (item.due !== undefined && item.due !== null && !isValidIsoDate(item.due)) ||
       seenIds.has(item.id)
     ) {
       throw new Error('Tệp dữ liệu todos.json chứa bản ghi không hợp lệ.');
@@ -48,11 +71,15 @@ function normalizeStore(raw) {
     if (item.id > maxId) {
       maxId = item.id;
     }
-    todos.push({
+    const todo = {
       id: item.id,
       title: item.title,
       done: item.done,
-    });
+    };
+    if (typeof item.due === 'string') {
+      todo.due = item.due;
+    }
+    todos.push(todo);
   }
 
   return {
@@ -139,10 +166,53 @@ function findTodoOrThrow(store, id) {
 }
 
 /**
- * Handle `add "<tên việc>"`.
+ * Validate a due date argument from CLI input in `YYYY-MM-DD` format.
+ */
+function parseDueDate(rawDue) {
+  if (!isValidIsoDate(rawDue)) {
+    throw new Error(`Ngày hạn không hợp lệ: "${rawDue ?? ''}". Cần định dạng YYYY-MM-DD.`);
+  }
+  return rawDue;
+}
+
+/**
+ * Parse title and optional `--due YYYY-MM-DD` flag from `add` arguments.
+ */
+function parseAddArgs(args) {
+  const titleArgs = [];
+  let due = null;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--due' || arg.startsWith('--due=')) {
+      if (due !== null) {
+        throw new Error('Chỉ được đặt tối đa một tùy chọn --due.');
+      }
+      let rawDue;
+      if (arg === '--due') {
+        if (i + 1 >= args.length) {
+          throw new Error('Thiếu ngày hạn sau --due.');
+        }
+        i += 1;
+        rawDue = args[i];
+      } else {
+        rawDue = arg.slice('--due='.length);
+      }
+      due = parseDueDate(rawDue);
+    } else {
+      titleArgs.push(arg);
+    }
+  }
+
+  const title = parseTodoTitle(titleArgs);
+  return { title, due };
+}
+
+/**
+ * Handle `add "<tên việc>" [--due YYYY-MM-DD]`.
  */
 function handleAdd(args) {
-  const title = parseTodoTitle(args);
+  const { title, due } = parseAddArgs(args);
 
   const store = loadStore();
   const todo = {
@@ -150,6 +220,9 @@ function handleAdd(args) {
     title,
     done: false,
   };
+  if (due !== null) {
+    todo.due = due;
+  }
   store.todos.push(todo);
   store.nextId += 1;
   saveStore(store);
@@ -174,7 +247,8 @@ function handleList(args) {
   const sorted = [...store.todos].sort((a, b) => a.id - b.id);
   for (const todo of sorted) {
     const mark = todo.done ? 'x' : ' ';
-    process.stdout.write(`#${todo.id} [${mark}] ${todo.title}\n`);
+    const dueSuffix = todo.due ? ` (hạn ${todo.due})` : '';
+    process.stdout.write(`#${todo.id} [${mark}] ${todo.title}${dueSuffix}\n`);
   }
 }
 
